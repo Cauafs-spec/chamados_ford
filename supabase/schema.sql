@@ -17,6 +17,7 @@ create table if not exists public.tickets (
   requester_name text not null default '',
   title text not null check (char_length(title) between 3 and 120),
   description text not null check (char_length(description) between 3 and 10000),
+  department text not null default 'OUTRO' check (department in ('FATURAMENTO', 'FINANCEIRO', 'OFICINA', 'PEÇAS', 'AGENDAMENTO', 'CONSULTORES', 'OUTRO')),
   category text not null default 'it' check (category in ('it', 'systems', 'access', 'equipment', 'network', 'other')),
   priority text not null default 'medium' check (priority in ('low', 'medium', 'high', 'urgent')),
   status text not null default 'open' check (status in ('open', 'in_progress', 'resolved', 'closed', 'cancelled')),
@@ -24,10 +25,36 @@ create table if not exists public.tickets (
   updated_at timestamptz not null default now()
 );
 
+-- Adiciona departamento a bancos já existentes e mantém tickets antigos como não informados.
+alter table public.tickets add column if not exists department text;
+update public.tickets set department = 'OUTRO' where department is null;
+alter table public.tickets alter column department set default 'OUTRO';
+alter table public.tickets alter column department set not null;
+alter table public.tickets drop constraint if exists tickets_department_check;
+alter table public.tickets add constraint tickets_department_check
+  check (department in ('FATURAMENTO', 'FINANCEIRO', 'OFICINA', 'PEÇAS', 'AGENDAMENTO', 'CONSULTORES', 'OUTRO'));
+
 -- Atualiza a restrição caso a tabela já tenha sido criada numa versão anterior.
 alter table public.tickets drop constraint if exists tickets_status_check;
 alter table public.tickets add constraint tickets_status_check
   check (status in ('open', 'in_progress', 'resolved', 'closed', 'cancelled'));
+
+create or replace function public.set_urgent_priority_for_department()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.department in ('OFICINA', 'FATURAMENTO') then new.priority := 'urgent'; end if;
+  elsif new.department is distinct from old.department then
+    if new.department in ('OFICINA', 'FATURAMENTO') then new.priority := 'urgent'; end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists tickets_department_urgent_priority on public.tickets;
+create trigger tickets_department_urgent_priority
+  before insert or update of department on public.tickets
+  for each row execute function public.set_urgent_priority_for_department();
 
 create table if not exists public.ticket_comments (
   id uuid primary key default gen_random_uuid(),
@@ -51,6 +78,7 @@ begin
   return new;
 end;
 $$;
+revoke all on function public.create_profile_for_user() from public, anon, authenticated;
 
 drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile

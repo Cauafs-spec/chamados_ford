@@ -44,7 +44,9 @@ Deno.serve(async (req) => {
   const { data: callerProfile, error: profileError } = await adminClient
     .from('profiles').select('role').eq('id', authData.user.id).maybeSingle()
   if (profileError) return json({ error: 'Unable to verify admin role' }, 500)
-  if (callerProfile?.role !== 'admin') return json({ error: 'Administrator access required' }, 403)
+  const callerRole = callerProfile?.role
+  const isStaff = callerRole === 'admin' || callerRole === 'technician'
+  if (!isStaff) return json({ error: 'Staff access required' }, 403)
 
   let body: { action?: string; targetUserId?: string }
   try { body = await req.json() } catch { return json({ error: 'Invalid JSON body' }, 400) }
@@ -64,6 +66,7 @@ Deno.serve(async (req) => {
       return {
         id: user.id,
         email: user.email || '',
+        confirmed: Boolean(user.email_confirmed_at),
         full_name: profile?.full_name || user.user_metadata?.full_name || '',
         role: profile?.role || 'requester',
         must_change_password: profile?.must_change_password || false,
@@ -74,7 +77,32 @@ Deno.serve(async (req) => {
     return json({ users })
   }
 
+  if (body.action === 'add_technician') {
+    const targetUserId = body.targetUserId
+    if (!targetUserId || !/^[0-9a-f-]{36}$/i.test(targetUserId)) return json({ error: 'Invalid target user' }, 400)
+    if (targetUserId === authData.user.id) return json({ error: 'Your account already has staff access' }, 400)
+
+    const { data: targetAuth, error: targetAuthError } = await adminClient.auth.admin.getUserById(targetUserId)
+    if (targetAuthError || !targetAuth.user) return json({ error: 'User not found' }, 404)
+    if (!targetAuth.user.email_confirmed_at) return json({ error: 'The account email must be confirmed first' }, 409)
+
+    const { data: targetProfile, error: targetProfileError } = await adminClient.from('profiles')
+      .select('id, role').eq('id', targetUserId).maybeSingle()
+    if (targetProfileError) return json({ error: 'Unable to verify user profile' }, 500)
+    if (!targetProfile) return json({ error: 'User profile not found' }, 404)
+    if (targetProfile.role === 'admin') return json({ error: 'Administrator accounts cannot be changed here' }, 409)
+    if (targetProfile.role === 'technician') return json({ message: 'User is already a technician' })
+    if (targetProfile.role !== 'requester') return json({ error: 'This account cannot be added to the team' }, 409)
+
+    const { data: promotedProfile, error: promoteError } = await adminClient.from('profiles')
+      .update({ role: 'technician' }).eq('id', targetUserId).eq('role', 'requester').select('id').maybeSingle()
+    if (promoteError) return json({ error: 'Unable to add user to the team' }, 500)
+    if (!promotedProfile) return json({ error: 'User role changed. Refresh the list and try again.' }, 409)
+    return json({ message: 'User added to the technician team' })
+  }
+
   if (body.action === 'reset_password') {
+    if (callerRole !== 'admin') return json({ error: 'Administrator access required to reset passwords' }, 403)
     const targetUserId = body.targetUserId
     if (!targetUserId || !/^[0-9a-f-]{36}$/i.test(targetUserId)) return json({ error: 'Invalid target user' }, 400)
     if (targetUserId === authData.user.id) return json({ error: 'Use your own account settings to change your password' }, 400)

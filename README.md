@@ -9,7 +9,7 @@ Aplicação React + Vite em JavaScript, com autenticação e banco PostgreSQL vi
 3. Em **Project Settings → API** (ou **Connect**), copie a **Project URL** e a chave pública **anon** ou **publishable**. Nunca use `service_role`/secret no navegador.
 4. Em **Authentication → URL Configuration**, defina a URL local `http://localhost:5173` e adicione a URL de produção da Vercel em **Redirect URLs** após o deploy.
 
-O cadastro cria usuários com perfil `requester`. Para promover a conta que fará o atendimento, crie essa conta pelo site e execute no SQL Editor:
+O cadastro cria usuários com perfil `requester`. Para ativar o primeiro administrador, crie e confirme essa conta pelo site e execute no SQL Editor:
 
 ```sql
 update public.profiles p
@@ -18,7 +18,7 @@ from auth.users u
 where p.id = u.id and u.email = 'seu-email@empresa.com.br';
 ```
 
-Use `role = 'technician'` para os demais atendentes. Só administradores podem conceder papéis; usuários não podem mudar o próprio perfil.
+Depois disso, administradores e técnicos podem adicionar contas confirmadas à equipe pelo botão **Adicionar técnico** no Painel da equipe. A função de servidor permite somente promover solicitantes confirmados para `technician`; não permite criar administradores ou reduzir permissões.
 
 ## Redefinição de senha pelo administrador
 
@@ -42,11 +42,19 @@ npx supabase functions deploy admin-reset-password
 
 A função usa as chaves secretas injetadas pelo Supabase no servidor; não adicione `service_role` ou `secret` às variáveis da Vercel. A senha temporária nunca passa por uma chamada administrativa no navegador.
 
-## Painel da equipe e status
+## Departamentos, prioridade e painel da equipe
 
-Contas `admin` e `technician` veem o **Painel da equipe**, podem acompanhar todos os chamados e alterar o status pela lista ou pelos detalhes. Os status são **Aberto**, **Em atendimento**, **Resolvido**, **Fechado** e **Cancelado**.
+Ao abrir um chamado, o solicitante escolhe **Faturamento**, **Financeiro**, **Oficina**, **Peças**, **Agendamento** ou **Consultores**. Chamados de **Oficina** e **Faturamento** recebem prioridade **Urgente** automaticamente; o banco aplica essa regra também para chamadas feitas fora do formulário.
 
-Se o banco já foi criado, execute novamente [`supabase/schema.sql`](supabase/schema.sql) no SQL Editor para incluir o status `cancelled` na restrição existente. O script atualiza a restrição sem apagar os chamados.
+Contas `admin` e `technician` veem o **Painel da equipe**, acompanham todos os chamados e podem alterar manualmente status e prioridade. Os status são **Aberto**, **Em atendimento**, **Resolvido**, **Fechado** e **Cancelado**.
+
+Como o banco já existe, execute [`supabase/migrations/20261126000000_ticket_departments.sql`](supabase/migrations/20261126000000_ticket_departments.sql) no SQL Editor para adicionar o departamento e a regra de prioridade automática. Chamados antigos ficam como **Não informado**.
+
+Depois de atualizar o código, publique a Edge Function novamente para habilitar a gestão de técnicos:
+
+```bash
+npx supabase functions deploy admin-reset-password --project-ref ffrjdqhbhsejuqvhubsn
+```
 
 ## 2. Rodar localmente
 
