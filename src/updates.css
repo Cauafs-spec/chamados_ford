@@ -3,3 +3,9 @@
 .inline-status:focus{outline:0;border-color:#5aa5d6;box-shadow:0 0 0 3px #0b83ce15}
 .auth-forgot{display:block;margin:8px 0 0 auto;padding:0;border:0;background:none;color:#0879ce;font-size:11px;font-weight:700}
 .auth-forgot:hover,.auth-switch button:hover{text-decoration:underline}
+.user-role{display:inline-flex;align-items:center;gap:6px;color:#65748a;font-size:10px}
+.user-role svg{color:#3386b7}
+.reset-user-btn{height:31px;padding:0 10px;font-size:10px}
+.temporary-password{border:1px dashed #92b9d4;background:#f1f8fc;color:#123e64;border-radius:8px;padding:16px;text-align:center;font:700 18px ui-monospace,Consolas,monospace;letter-spacing:1px;word-break:break-all;margin:5px 0 17px;user-select:all}
+.password-hint{font-size:10px;color:#8b98a8;margin:14px 0 0;line-height:1.5}
+.user-table-wrap{overflow-x:auto}

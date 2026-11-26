@@ -5,8 +5,11 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null default '',
   role text not null default 'requester' check (role in ('requester', 'technician', 'admin')),
+  must_change_password boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists must_change_password boolean not null default false;
 
 create table if not exists public.tickets (
   id uuid primary key default gen_random_uuid(),
@@ -53,6 +56,20 @@ drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile
   after insert on auth.users
   for each row execute procedure public.create_profile_for_user();
+
+create or replace function public.complete_forced_password_change()
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare rows_changed integer;
+begin
+  update public.profiles
+  set must_change_password = false
+  where id = (select auth.uid());
+  get diagnostics rows_changed = row_count;
+  return rows_changed = 1;
+end;
+$$;
+revoke all on function public.complete_forced_password_change() from public;
+grant execute on function public.complete_forced_password_change() to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.tickets enable row level security;

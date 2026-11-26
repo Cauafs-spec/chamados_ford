@@ -20,24 +20,27 @@ where p.id = u.id and u.email = 'seu-email@empresa.com.br';
 
 Use `role = 'technician'` para os demais atendentes. Só administradores podem conceder papéis; usuários não podem mudar o próprio perfil.
 
-## Recuperação de senha por código
+## Redefinição de senha pelo administrador
 
-A tela de login tem **Esqueci minha senha**. O Supabase envia um código para o e-mail cadastrado; depois o usuário informa o código e escolhe uma nova senha.
+O painel **Usuários** aparece somente para contas com perfil `admin`. O administrador pode gerar uma senha temporária para outra conta. A senha atual deixa de funcionar, e o sistema exige que o usuário escolha uma senha própria no próximo acesso. A senha temporária é exibida uma vez e não é armazenada pelo app.
 
-Para que o e-mail de recuperação mostre o código:
+Para ativar esse recurso no projeto Supabase:
 
-1. No painel do Supabase, abra **Authentication → Email Templates → Reset Password**.
-2. Defina um assunto como `Código para redefinir sua senha | Ford Canaã`.
-3. No corpo do e-mail, use `{{ .Token }}` para mostrar o código. Exemplo:
+1. Execute novamente [`supabase/schema.sql`](supabase/schema.sql) no SQL Editor. Isso adiciona o sinalizador de troca obrigatória sem apagar dados.
+2. No terminal, na raiz do projeto, autentique e vincule o CLI ao projeto:
 
-```html
-<h2>Redefinir senha</h2>
-<p>Use este código para confirmar sua identidade:</p>
-<p style="font-size:28px;font-weight:bold;letter-spacing:5px">{{ .Token }}</p>
-<p>Se você não solicitou a redefinição, ignore este e-mail.</p>
+```bash
+npx supabase login
+npx supabase link --project-ref ffrjdqhbhsejuqvhubsn
 ```
 
-O app verifica o código como recuperação de senha e só então permite gravar a nova senha. O envio padrão de e-mails do Supabase tem limite baixo; para uso em produção, configure um SMTP próprio no projeto.
+3. Publique a Edge Function que valida o perfil do administrador e usa a API Admin do Supabase:
+
+```bash
+npx supabase functions deploy admin-reset-password
+```
+
+A função usa as chaves secretas injetadas pelo Supabase no servidor; não adicione `service_role` ou `secret` às variáveis da Vercel. A senha temporária nunca passa por uma chamada administrativa no navegador.
 
 ## Painel da equipe e status
 
@@ -76,16 +79,6 @@ Abra o endereço mostrado pelo Vite (normalmente `http://localhost:5173`). A cha
 4. Clique **Deploy**. Depois de cada alteração nessas variáveis, faça um novo deploy.
 5. Copie o domínio `.vercel.app` gerado e cadastre-o no Supabase em **Authentication → URL Configuration → Redirect URLs**. Defina também esse domínio como **Site URL**.
 
-## 4. Conectar e enviar ao GitHub
+## 4. Atualizar o GitHub e a Vercel
 
-O checkout SSH falhou nesta máquina por `Host key verification failed`. Se o diretório do GitHub estiver vazio, abra um terminal nesta pasta e rode:
-
-```bash
-git init -b main
-git add .
-git commit -m "Cria sistema de chamados Ford Canaã"
-git remote add origin git@github.com:Cauafs-spec/chamados_ford.git
-git push -u origin main
-```
-
-Se o repositório já tiver commits/arquivos, clone-o em uma pasta limpa e copie para ele estes arquivos antes de enviar, ou configure a chave SSH do GitHub primeiro. Alternativa: use a URL HTTPS do repositório em `git remote add origin` caso sua autenticação HTTPS esteja configurada.
+O repositório já está conectado ao GitHub. Depois de alterar os arquivos, faça commit e `git push`; a Vercel iniciará um novo deploy automaticamente quando a integração Git estiver ativa.
