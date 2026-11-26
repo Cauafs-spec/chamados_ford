@@ -16,10 +16,15 @@ create table if not exists public.tickets (
   description text not null check (char_length(description) between 3 and 10000),
   category text not null default 'it' check (category in ('it', 'systems', 'access', 'equipment', 'network', 'other')),
   priority text not null default 'medium' check (priority in ('low', 'medium', 'high', 'urgent')),
-  status text not null default 'open' check (status in ('open', 'in_progress', 'resolved', 'closed')),
+  status text not null default 'open' check (status in ('open', 'in_progress', 'resolved', 'closed', 'cancelled')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Atualiza a restrição caso a tabela já tenha sido criada numa versão anterior.
+alter table public.tickets drop constraint if exists tickets_status_check;
+alter table public.tickets add constraint tickets_status_check
+  check (status in ('open', 'in_progress', 'resolved', 'closed', 'cancelled'));
 
 create table if not exists public.ticket_comments (
   id uuid primary key default gen_random_uuid(),

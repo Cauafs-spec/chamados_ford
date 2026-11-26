@@ -20,6 +20,31 @@ where p.id = u.id and u.email = 'seu-email@empresa.com.br';
 
 Use `role = 'technician'` para os demais atendentes. Só administradores podem conceder papéis; usuários não podem mudar o próprio perfil.
 
+## Recuperação de senha por código
+
+A tela de login tem **Esqueci minha senha**. O Supabase envia um código para o e-mail cadastrado; depois o usuário informa o código e escolhe uma nova senha.
+
+Para que o e-mail de recuperação mostre o código:
+
+1. No painel do Supabase, abra **Authentication → Email Templates → Reset Password**.
+2. Defina um assunto como `Código para redefinir sua senha | Ford Canaã`.
+3. No corpo do e-mail, use `{{ .Token }}` para mostrar o código. Exemplo:
+
+```html
+<h2>Redefinir senha</h2>
+<p>Use este código para confirmar sua identidade:</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:5px">{{ .Token }}</p>
+<p>Se você não solicitou a redefinição, ignore este e-mail.</p>
+```
+
+O app verifica o código como recuperação de senha e só então permite gravar a nova senha. O envio padrão de e-mails do Supabase tem limite baixo; para uso em produção, configure um SMTP próprio no projeto.
+
+## Painel da equipe e status
+
+Contas `admin` e `technician` veem o **Painel da equipe**, podem acompanhar todos os chamados e alterar o status pela lista ou pelos detalhes. Os status são **Aberto**, **Em atendimento**, **Resolvido**, **Fechado** e **Cancelado**.
+
+Se o banco já foi criado, execute novamente [`supabase/schema.sql`](supabase/schema.sql) no SQL Editor para incluir o status `cancelled` na restrição existente. O script atualiza a restrição sem apagar os chamados.
+
 ## 2. Rodar localmente
 
 Requer Node.js 20.19+ ou 22.12+.

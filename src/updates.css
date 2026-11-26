@@ -1,0 +1,5 @@
+.status-cancelled{color:#c44d5b;background:#fff0f1}
+.inline-status{max-width:145px;border:1px solid #dfe7ee;border-radius:6px;background:#fff;padding:6px 8px;color:#53647b;font-size:10px;cursor:pointer}
+.inline-status:focus{outline:0;border-color:#5aa5d6;box-shadow:0 0 0 3px #0b83ce15}
+.auth-forgot{display:block;margin:8px 0 0 auto;padding:0;border:0;background:none;color:#0879ce;font-size:11px;font-weight:700}
+.auth-forgot:hover,.auth-switch button:hover{text-decoration:underline}

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase, isConfigured } from './supabase'
+import RecoveryAuth from './RecoveryAuth.jsx'
 import { Activity, ArrowDown, ArrowUp, ArrowUpRight, Check, CheckCheck, ChevronDown, CircleHelp, Clock3, FilePlus2, Headset, LayoutDashboard, LogOut, Menu, MessageSquare, Plus, Search, Send, ShieldCheck, Ticket, UserRound, X } from 'lucide-react'
 
-const statusNames = { open: 'Aberto', in_progress: 'Em atendimento', resolved: 'Resolvido', closed: 'Encerrado' }
+const statusNames = { open: 'Aberto', in_progress: 'Em atendimento', resolved: 'Resolvido', closed: 'Fechado', cancelled: 'Cancelado' }
 const priorityNames = { low: 'Baixa', medium: 'Normal', high: 'Alta', urgent: 'Urgente' }
 const categoryNames = { it: 'Informática', systems: 'Sistemas', access: 'Acesso e senha', equipment: 'Equipamentos', network: 'Rede e internet', other: 'Outro' }
 const dateFmt = (v) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(v))
@@ -17,6 +18,7 @@ function App() {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [authMode, setAuthMode] = useState('login')
+  const [recoveryEmail, setRecoveryEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
@@ -50,7 +52,32 @@ function App() {
   }
   async function authenticate(e) {
     e.preventDefault(); setBusy(true)
-    const f = new FormData(e.currentTarget), email = f.get('email'), password = f.get('password')
+    const f = new FormData(e.currentTarget)
+    const email = String(f.get('email') || recoveryEmail).trim().toLowerCase()
+    if (authMode === 'forgot') {
+      const { error } = await supabase.auth.resetPasswordForEmail(email)
+      setBusy(false)
+      if (error) return setNotice(error.message)
+      setRecoveryEmail(email)
+      setAuthMode('reset')
+      setNotice('Se houver uma conta com esse e-mail, enviaremos um código de recuperação.')
+      return
+    }
+    if (authMode === 'reset') {
+      const token = String(f.get('token') || '').trim()
+      const password = String(f.get('new_password') || '')
+      const confirmPassword = String(f.get('confirm_password') || '')
+      if (password !== confirmPassword) { setBusy(false); return setNotice('As senhas não conferem.') }
+      const { error: verifyError } = await supabase.auth.verifyOtp({ email, token, type: 'recovery' })
+      if (verifyError) { setBusy(false); return setNotice(verifyError.message) }
+      const { error } = await supabase.auth.updateUser({ password })
+      setBusy(false)
+      if (error) return setNotice(error.message)
+      await supabase.auth.signOut()
+      setAuthMode('login')
+      return setNotice('Senha redefinida. Entre com a nova senha.')
+    }
+    const password = f.get('password')
     const result = authMode === 'login'
       ? await supabase.auth.signInWithPassword({ email, password })
       : await supabase.auth.signUp({ email, password, options: { data: { full_name: f.get('name') } } })
@@ -88,7 +115,7 @@ function App() {
   const resolvedCount = tickets.filter(t => ['resolved', 'closed'].includes(t.status)).length
 
   if (!isConfigured) return <Setup />
-  if (!session) return <Auth mode={authMode} setMode={setAuthMode} submit={authenticate} busy={busy} notice={notice} />
+  if (authMode === 'forgot' || authMode === 'reset' || !session) return <RecoveryAuth mode={authMode} setMode={setAuthMode} submit={authenticate} busy={busy} notice={notice} recoveryEmail={recoveryEmail} />
 
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
@@ -97,15 +124,16 @@ function App() {
       <button className={`nav-item ${page === 'tickets' ? 'active' : ''}`} onClick={() => { setPage('tickets'); setMobileNav(false) }}><LayoutDashboard size={18}/> Visão geral</button>
       <button className={`nav-item ${page === 'tickets' && filter === 'all' ? 'active-sub' : ''}`} onClick={() => { setPage('tickets'); setFilter('all'); setMobileNav(false) }}><Ticket size={18}/> Chamados <span className="nav-count">{tickets.length}</span></button>
       <button className={`nav-item ${page === 'tickets' && filter === 'open' ? 'active-sub' : ''}`} onClick={() => { setPage('tickets'); setFilter('open'); setMobileNav(false) }}><CircleHelp size={18}/> Abertos <span className="nav-count">{openCount}</span></button>
+      {staff&&<button className={`nav-item ${page === 'team' ? 'active' : ''}`} onClick={() => { setPage('team'); setFilter('all'); setMobileNav(false) }}><ShieldCheck size={18}/> Painel da equipe</button>}
       <div className="sidebar-spacer" />
       <div className="help-card"><div className="help-icon"><Headset size={19}/></div><b>Precisa de ajuda?</b><p>Abra um chamado e nossa equipe retornará.</p><button onClick={() => setNewOpen(true)}>Novo chamado <ArrowUpRight size={15}/></button></div>
       <div className="account"><div className="avatar">{(profile?.full_name || session.user.email)[0].toUpperCase()}</div><div className="account-info"><b>{profile?.full_name || 'Usuário'}</b><small>{staff ? (profile.role === 'admin' ? 'Administrador' : 'Atendimento') : session.user.email}</small></div><button title="Sair" onClick={() => supabase.auth.signOut()}><LogOut size={17}/></button></div>
     </aside>
     {mobileNav && <button aria-label="Fechar menu" className="mobile-shade" onClick={() => setMobileNav(false)} />}
     <main className="main-area">
-      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={21}/></button><div className="breadcrumbs">Ford Canaã <span>/</span> <b>{page === 'tickets' ? 'Chamados' : 'Visão geral'}</b></div><div className="top-actions"><span className="secure-label"><ShieldCheck size={15}/> Ambiente seguro</span><button className="user-chip" onClick={() => supabase.auth.signOut()}><div className="avatar small">{(profile?.full_name || session.user.email)[0].toUpperCase()}</div><ChevronDown size={15}/></button></div></header>
+      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileNav(true)}><Menu size={21}/></button><div className="breadcrumbs">Ford Canaã <span>/</span> <b>{page === 'team' ? 'Painel da equipe' : 'Chamados'}</b></div><div className="top-actions"><span className="secure-label"><ShieldCheck size={15}/> Ambiente seguro</span><button className="user-chip" onClick={() => supabase.auth.signOut()}><div className="avatar small">{(profile?.full_name || session.user.email)[0].toUpperCase()}</div><ChevronDown size={15}/></button></div></header>
       <div className="content">
-        <div className="welcome-row"><div><div className="eyebrow">CENTRAL DE ATENDIMENTO</div><h1>Olá, {profile?.full_name?.split(' ')[0] || 'bem-vindo'} <span className="wave">✦</span></h1><p>Acompanhe suas solicitações e fale com nosso time.</p></div><button className="primary-btn" onClick={() => setNewOpen(true)}><Plus size={18}/> Abrir chamado</button></div>
+        <div className="welcome-row"><div><div className="eyebrow">CENTRAL DE ATENDIMENTO</div><h1>{page === 'team' ? 'Painel da equipe' : <>Olá, {profile?.full_name?.split(' ')[0] || 'bem-vindo'} <span className="wave">✦</span></>}</h1><p>{page === 'team' ? 'Revise a fila e atualize o status de cada chamado.' : 'Acompanhe suas solicitações e fale com nosso time.'}</p></div><button className="primary-btn" onClick={() => setNewOpen(true)}><Plus size={18}/> Abrir chamado</button></div>
         <section className="stats-grid">
           <Stat icon={<Ticket/>} label="Total de chamados" value={tickets.length} tone="blue" hint="Todas as solicitações"/>
           <Stat icon={<Clock3/>} label="Aguardando atendimento" value={openCount} tone="amber" hint="Chamados em aberto"/>
@@ -113,9 +141,9 @@ function App() {
           <Stat icon={<CheckCheck/>} label="Concluídos" value={resolvedCount} tone="green" hint="Resolvidos ou encerrados"/>
         </section>
         <section className="ticket-panel">
-          <div className="panel-heading"><div><h2>{staff ? 'Fila de atendimento' : 'Seus chamados'}</h2><p>{staff ? 'Acompanhe e atualize as solicitações da equipe.' : 'Consulte o andamento das suas solicitações.'}</p></div><button className="outline-btn" onClick={() => setNewOpen(true)}><FilePlus2 size={17}/> Novo chamado</button></div>
-          <div className="toolbar"><div className="filter-tabs">{[['all','Todos'],['open','Abertos'],['in_progress','Em atendimento'],['resolved','Resolvidos']].map(([id,label])=><button key={id} className={filter===id?'tab-active':''} onClick={()=>setFilter(id)}>{label}{id==='all'&&<span>{tickets.length}</span>}</button>)}</div><label className="search-box"><Search size={17}/><input placeholder="Buscar chamados..." value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-          <div className="ticket-table-wrap"><table><thead><tr><th>CHAMADO</th><th>ASSUNTO</th>{staff&&<th>SOLICITANTE</th>}<th>PRIORIDADE</th><th>STATUS</th><th>ABERTO EM</th><th></th></tr></thead><tbody>{visible.map(t=><tr key={t.id} onClick={()=>setSelected(t)}><td><span className="ticket-id">#{String(t.id).slice(0,8).toUpperCase()}</span></td><td><div className="subject-cell"><b>{t.title}</b><small>{categoryNames[t.category] || t.category}</small></div></td>{staff&&<td>{t.requester_name}</td>}<td><Priority value={t.priority}/></td><td><Status value={t.status}/></td><td className="date-cell">{dateFmt(t.created_at)}</td><td><button className="row-arrow" aria-label="Ver chamado"><ArrowUpRight size={17}/></button></td></tr>)}</tbody></table>
+          <div className="panel-heading"><div><h2>{page === 'team' ? 'Todos os chamados' : staff ? 'Fila de atendimento' : 'Seus chamados'}</h2><p>{staff ? 'Acompanhe e altere o status das solicitações da equipe.' : 'Consulte o andamento das suas solicitações.'}</p></div><button className="outline-btn" onClick={() => setNewOpen(true)}><FilePlus2 size={17}/> Novo chamado</button></div>
+          <div className="toolbar"><div className="filter-tabs">{[['all','Todos'],['open','Abertos'],['in_progress','Em atendimento'],['resolved','Resolvidos'],['closed','Fechados'],['cancelled','Cancelados']].map(([id,label])=><button key={id} className={filter===id?'tab-active':''} onClick={()=>setFilter(id)}>{label}{id==='all'&&<span>{tickets.length}</span>}</button>)}</div><label className="search-box"><Search size={17}/><input placeholder="Buscar chamados..." value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
+          <div className="ticket-table-wrap"><table><thead><tr><th>CHAMADO</th><th>ASSUNTO</th>{staff&&<th>SOLICITANTE</th>}<th>PRIORIDADE</th><th>STATUS</th><th>ABERTO EM</th><th></th></tr></thead><tbody>{visible.map(t=><tr key={t.id} onClick={()=>setSelected(t)}><td><span className="ticket-id">#{String(t.id).slice(0,8).toUpperCase()}</span></td><td><div className="subject-cell"><b>{t.title}</b><small>{categoryNames[t.category] || t.category}</small></div></td>{staff&&<td>{t.requester_name}</td>}<td><Priority value={t.priority}/></td><td onClick={e=>e.stopPropagation()}>{staff?<select className="inline-status" aria-label={`Status do chamado ${t.title}`} value={t.status} onChange={e=>updateStatus(t,e.target.value)}>{Object.entries(statusNames).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>:<Status value={t.status}/>}</td><td className="date-cell">{dateFmt(t.created_at)}</td><td><button className="row-arrow" aria-label="Ver chamado"><ArrowUpRight size={17}/></button></td></tr>)}</tbody></table>
             {!visible.length&&<div className="empty-state"><div className="empty-icon"><Ticket size={25}/></div><b>{query?'Nenhum resultado encontrado':'Nenhum chamado por aqui'}</b><p>{query?'Tente buscar por outro termo.':'Quando você abrir um chamado, ele aparecerá nesta lista.'}</p>{!query&&<button className="primary-btn" onClick={()=>setNewOpen(true)}><Plus size={17}/> Abrir primeiro chamado</button>}</div>}
           </div><div className="table-footer"><span>Exibindo <b>{visible.length}</b> de <b>{tickets.length}</b> chamados</span><span>Atualizado agora</span></div>
         </section>
@@ -129,7 +157,7 @@ function App() {
 }
 
 function Auth({ mode, setMode, submit, busy, notice }) { return <div className="auth-page"><div className="auth-art"><div className="auth-art-top"><img src="/logo_ford_canaa.png" alt="Ford Canaã"/></div><div className="auth-art-copy"><div className="eyebrow">FORD CANAÃ · NOVOS TEMPOS</div><h1>Conte com a gente<br/>para seguir em frente.</h1><p>Abra uma solicitação e acompanhe cada etapa do atendimento em um só lugar.</p><div className="auth-art-lines"><span/><span/><span/></div></div><small>Central de Atendimento · Ford Canaã</small></div><div className="auth-main"><form className="auth-card" onSubmit={submit}><div className="mobile-logo"><img src="/logo_ford_canaa.png" alt="Ford Canaã"/></div><div className="eyebrow">CENTRAL DE ATENDIMENTO</div><h2>{mode==='login'?'Bem-vindo de volta':'Crie sua conta'}</h2><p>{mode==='login'?'Acesse para acompanhar seus chamados.':'Cadastre-se para solicitar suporte.'}</p>{mode==='signup'&&<label>Nome completo<input name="name" required autoComplete="name" placeholder="Como podemos chamar você?"/></label>}<label>E-mail corporativo<input name="email" required type="email" autoComplete="email" placeholder="voce@empresa.com.br"/></label><label>Senha<input name="password" required type="password" minLength="8" autoComplete={mode==='login'?'current-password':'new-password'} placeholder="Mínimo de 8 caracteres"/></label>{notice&&<div className="auth-notice">{notice}</div>}<button className="primary-btn auth-submit" disabled={busy}>{busy?'Aguarde...':mode==='login'?'Entrar':'Criar conta'}<ArrowUpRight size={17}/></button><div className="auth-switch">{mode==='login'?'Ainda não tem acesso?':'Já tem uma conta?'} <button type="button" onClick={()=>setMode(mode==='login'?'signup':'login')}>{mode==='login'?'Criar conta':'Fazer login'}</button></div><div className="auth-security"><ShieldCheck size={15}/> Seus dados são protegidos com segurança.</div></form></div></div> }
-function Setup() { return <div className="setup-page"><div className="setup-card"><img src="/logo_ford_canaa.png"/><div className="eyebrow">CONFIGURAÇÃO INICIAL</div><h1>Conecte seu projeto Supabase</h1><p>Crie um arquivo <code>.env</code> na pasta do projeto e adicione a URL e a chave pública do seu projeto.</p><pre>VITE_SUPABASE_URL=https://seu-projeto.supabase.co<br/>VITE_SUPABASE_ANON_KEY=sua-chave-publica</pre><p>Depois, execute <code>npm install</code> e <code>npm run dev</code>. O guia de configuração está no README.</p></div></div> }
+function Setup() { return <div className="setup-page"><div className="setup-card"><img src="/logo_ford_canaa.png"/><div className="eyebrow">CONFIGURAÇÃO INICIAL</div><h1>Conecte seu projeto Supabase</h1><p>Crie um arquivo <code>.env</code> na pasta do projeto e adicione a URL e a chave pública do seu projeto.</p><pre>VITE_SUPABASE_URL=https://seu-projeto.supabase.co<br/>VITE_SUPABASE_PUBLISHABLE_KEY=sua-chave-publica</pre><p>Depois, execute <code>npm install</code> e <code>npm run dev</code>. O guia de configuração está no README.</p></div></div> }
 function Stat({ icon,label,value,tone,hint }) { return <div className="stat-card"><div className={`stat-icon ${tone}`}>{icon}</div><div className="stat-content"><span>{label}</span><b>{value}</b><small>{hint}</small></div><div className={`stat-trend ${tone}`}>{tone==='green'?<ArrowUp size={15}/>:<ArrowDown size={15}/>}</div></div> }
 function Status({ value }) { return <span className={`status status-${value}`}><i/>{statusNames[value]||value}</span> }
 function Priority({ value }) { const I = value==='urgent'||value==='high'?ArrowUp:value==='low'?ArrowDown:Activity; return <span className={`priority priority-${value}`}><I size={13}/>{priorityNames[value]||value}</span> }
