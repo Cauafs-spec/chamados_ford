@@ -26,3 +26,11 @@ create trigger tickets_department_urgent_priority
 
 -- Esta função é chamada somente pelo trigger de cadastro, não via RPC da API.
 revoke all on function public.create_profile_for_user() from public, anon, authenticated;
+-- Algumas instâncias têm um event trigger para ligar RLS automaticamente; ele não deve ser RPC público.
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    execute 'revoke all on function public.rls_auto_enable() from public, anon, authenticated';
+  end if;
+end;
+$$;

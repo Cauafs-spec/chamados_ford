@@ -79,6 +79,14 @@ begin
 end;
 $$;
 revoke all on function public.create_profile_for_user() from public, anon, authenticated;
+-- Algumas instâncias têm um event trigger para ligar RLS automaticamente; ele não deve ser RPC público.
+do $$
+begin
+  if to_regprocedure('public.rls_auto_enable()') is not null then
+    execute 'revoke all on function public.rls_auto_enable() from public, anon, authenticated';
+  end if;
+end;
+$$;
 
 drop trigger if exists on_auth_user_created_profile on auth.users;
 create trigger on_auth_user_created_profile
